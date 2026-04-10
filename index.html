@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Marketing Agent</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#080d12;color:#c8e8f5;font-family:'DM Sans',sans-serif;min-height:100vh}
+.header{padding:14px 28px;display:flex;align-items:center;justify-content:space-between;background:rgba(6,16,24,0.92);border-bottom:1px solid #0d2030}
+.logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,#0ea5c9,#0369a1);display:flex;align-items:center;justify-content:center;font-size:18px}
+.brand{font-family:'Syne',sans-serif;font-weight:800;font-size:16px}
+.tabs{display:flex;gap:2px;background:#061018;border-radius:12px;padding:3px}
+.tab{padding:7px 13px;border-radius:9px;border:none;cursor:pointer;background:transparent;color:#3a7a96;font-size:11;font-weight:700}
+.tab.active{background:linear-gradient(135deg,#0ea5c9,#0284a0);color:#fff}
+.main{max-width:960;margin:0 auto;padding:34px 22px}
+h2{font-family:'Syne',sans-serif;font-size:21;font-weight:800;color:#c8e8f5;margin-bottom:22px}
+input,select,textarea{width:100%;padding:11px 14px;border-radius:10;background:#061018;border:1px solid #1a3040;color:#c8e8f5;font-size:14;margin-bottom:16px}
+label{color:#3a7a96;font-size:11;font-weight:700;letter-spacing:1;text-transform:uppercase;margin-bottom:6px;display:block}
+.btn{padding:12px 26px;border-radius:12;background:linear-gradient(135deg,#0ea5c9,#0284a0);border:none;color:#fff;font-weight:700;fontSize:14;cursor:pointer}
+.btn:disabled{background:#0a2030;color:#3a7a96}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16}
+.card{background:#0a1820;border:1px solid #1a3040;border-radius:12;padding:16;margin-bottom:12}
+.result-img{width:100%;display:block;border-radius:8}
+.status{color:#3aaf6a;margin-left:16}
+.error{color:#e1306c;margin-left:16}
+.badge{background:#071620;border:1px solid #1a3a28;border-radius:8;padding:8px 16px;margin-bottom:20;font-size:12;color:#3aaf6a}
+.no-badge{background:#080e14;border:1px solid #1a2530;border-radius:8;padding:8px 14px;margin-bottom:20;fontSize:12;color:#2a5060}
+</style>
+</head>
+<body>
+<div class="header">
+<div style="display:flex;align-items:center;gap:11px">
+<div class="logo">✦</div>
+<div class="brand">MarketingAgent</div>
+</div>
+<div class="tabs" id="tabs"></div>
+</div>
+<div class="main">
+<div id="badge"></div>
+<div id="content"></div>
+</div>
+<script>
+const API_BASE = 'https://marketing-agent-server-production.up.railway.app';
+const TABS = ['Brand','Plan','Images','Captions','Reels','Scripts'];
+const TAB_ICONS = {Brand:'🎨',Plan:'📅',Images:'🖼️',Captions:'✍️',Reels:'🎬',Scripts:'📝'};
+let activeTab = 'Brand';
+let brand = {};
+
+function $(id) { return document.getElementById(id); }
+
+async function callClaude(messages, system) {
+  const res = await fetch(API_BASE + '/api/claude', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({messages, system})
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error);
+  return data.content.map(b => b.text||'').join('')||'';
+}
+
+async function callDallE(prompt, size) {
+  const res = await fetch(API_BASE + '/api/dalle', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({prompt,size})
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message||data.error);
+  return data.data[0].url;
+}
+
+function brandSystem() {
+  if (!brand.name) return 'You are an expert marketing AI.';
+  return 'You are an expert marketing AI for the brand ' + brand.name + '.';
+}
+
+function renderTabs() {
+  $('tabs').innerHTML = TABS.map(tab => 
+    `<button class="tab ${activeTab===tab?'active':''}" onclick="setTab('${tab}')">${TAB_ICONS[tab]} ${tab}</button>`
+  ).join('');
+}
+
+function renderBadge() {
+  $('badge').innerHTML = brand.name 
+    ? `<div class="badge">✦ <strong>${brand.name}</strong> active</div>`
+    : '<div class="no-badge">💡 No brand set — visit Brand tab first.</div>';
+}
+
+function setTab(tab) { activeTab = tab; render(); }
+
+function render() {
+  renderTabs();
+  renderBadge();
+  $('content').innerHTML = eval(activeTab + 'Tab()');
+}
+
+function BrandTab() {
+  let fields = [
+    {key:'name',label:'Brand Name',ph:'e.g. Luna Skincare'},
+    {key:'audience',label:'Target Audience',ph:'e.g. Millennial women'},
+    {key:'description',label:'Brand Description',ph:'e.g. Clean beauty brand'},
+    {key:'voice',label:'Brand Voice',ph:'e.g. Warm, empowering'},
+    {key:'visualStyle',label:'Visual Style',ph:'e.g. Soft minimalism'},
+    {key:'colors',label:'Brand Colors',ph:'e.g. Ivory, sage green'}
+  ];
+  return `<h2>Brand Identity</h2>
+    <div class="grid">
+      ${fields.map(f => `<div><label>${f.label}</label><input id="brand_${f.key}" placeholder="${f.ph}" value="${brand[f.key]||''}"></div>`).join('')}
+    </div>
+    <button class="btn" onclick="saveBrand()">Save Brand Profile</button>
+    <span id="brand_msg"></span>`;
+}
+
+function saveBrand() {
+  ['name','audience','description','voice','visualStyle','colors'].forEach(k => {
+    brand[k] = $('brand_'+k).value;
+  });
+  $('brand_msg').textContent = '✓ Saved!';
+  $('brand_msg').className = 'status';
+  render();
+}
+
+function PlanTab() {
+  return `<h2>Content Calendar</h2>
+    <input id="plan_goal" placeholder="e.g. Launch new product">
+    <button class="btn" id="plan_btn" onclick="generatePlan()">Generate 7-Day Calendar</button>
+    <div id="plan_results"></div>`;
+}
+
+async function generatePlan() {
+  let goal = $('plan_goal').value;
+  if (!goal) return;
+  $('plan_btn').disabled = true;
+  $('plan_btn').textContent = 'Generating...';
+  try {
+    let text = await callClaude([{role:'user',content:'Campaign goal: '+goal+'. Create a 7-day content calendar for Instagram, TikTok, YouTube. Return JSON array only.'}],brandSystem());
+    let plan = JSON.parse(text.replace(/```json|```/g,'').trim());
+    $('plan_results').innerHTML = '<div style="margin-top:28;display:grid;gap:10">' + 
+      plan.map(item => `<div style="background:#0a1a26;border:1px solid #1a3040;border-radius:14;padding:15px 20px;display:grid;grid-template-columns:46px 120px 1fr;gap:14">
+        <div style="font-size:20;font-weight:800;color:#1a4a6a">D${item.day}</div>
+        <div><span style="background:#e1306c;color:#fff;border-radius:6;padding:3px 9px;font-size:11">${item.platform}</span></div>
+        <div style="color:#c8e0ed;font-weight:600">${item.topic}</div>
+      </div>`).join('') + '</div>';
+  } catch(e) {
+    $('plan_results').innerHTML = '<div class="error">Error: '+e.message+'</div>';
+  }
+  $('plan_btn').disabled = false;
+  $('plan_btn').textContent = 'Generate 7-Day Calendar';
+}
+
+function ImagesTab() {
+  return `<h2>AI Image Creator</h2>
+    <div class="grid">
+      <input id="img_topic" placeholder="e.g. Vitamin C Serum">
+      <select id="img_platform"><option>Instagram</option><option>TikTok</option><option>YouTube</option></select>
+    </div>
+    <button class="btn" id="img_btn" onclick="generateImage()">Generate Image</button>
+    <span id="img_status"></span>
+    <div id="img_results" style="margin-top:28;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16"></div>`;
+}
+
+async function generateImage() {
+  let topic = $('img_topic').value;
+  let platform = $('img_platform').value;
+  if (!topic) return;
+  $('img_btn').disabled = true;
+  $('img_status').textContent = 'Generating...';
+  $('img_status').className = '';
+  try {
+    let sizes = {Instagram:'1024x1024',TikTok:'1024x1792',YouTube:'1792x1024'};
+    let prompt = await callClaude([{role:'user',content:'Write a DALL-E 3 prompt for '+platform+' about: '+topic+'.'}],brandSystem());
+    let url = await callDallE(prompt.trim(), sizes[platform]);
+    let results = $('img_results');
+    results.innerHTML = '<div style="background:#0a1820;border:1px solid #1a3040;border-radius:16;overflow:hidden"><img src="'+url+'" class="result-img"><div style="padding:14"><span style="background:#0d2a3a;color:#4a8fa8;font-size:11;padding:2px 8px;border-radius:6">'+platform+'</span></div></div>' + results.innerHTML;
+    $('img_status').textContent = '✓ Image ready!';
+    $('img_status').className = 'status';
+  } catch(e) {
+    $('img_status').textContent = 'Error: '+e.message;
+    $('img_status').className = 'error';
+  }
+  $('img_btn').disabled = false;
+}
+
+function CaptionsTab() {
+  return `<h2>Caption Generator</h2>
+    <input id="cap_topic" placeholder="e.g. New product launch">
+    <button class="btn" id="cap_btn" onclick="generateCaption()">Generate Captions</button>
+    <div id="cap_results"></div>`;
+}
+
+async function generateCaption() {
+  let topic = $('cap_topic').value;
+  if (!topic) return;
+  $('cap_btn').disabled = true;
+  $('cap_btn').textContent = 'Generating...';
+  try {
+    let text = await callClaude([{role:'user',content:'Topic: '+topic+'. Return JSON: {headline,captions:[{length,text,hashtags}x3],cta}'}],brandSystem());
+    let r = JSON.parse(text.replace(/```json|```/g,'').trim());
+    $('cap_results').innerHTML = `<div style="background:#0a1820;border:1px solid #1a3a50;border-radius:14;padding:22;margin-bottom:16">
+      <div style="color:#3a7a96;font-size:11;font-weight:700">HEADLINE</div>
+      <div style="color:#e8f4f8;font-size:24;font-weight:800">${r.headline}</div>
+    </div>` + (r.captions||[]).map(c => `<div class="card"><div style="color:#c8e0ed;font-size:14;margin-bottom:14">${c.text}</div><div style="display:flex;flex-wrap:wrap;gap:6">${(c.hashtags||[]).map(h=>`<span style="background:#061828;color:#3a8fa8;font-size:11;padding:3px 9px;border-radius:6">${h}</span>`).join('')}</div></div>`).join('');
+  } catch(e) {
+    $('cap_results').innerHTML = '<div class="error">Error: '+e.message+'</div>';
+  }
+  $('cap_btn').disabled = false;
+  $('cap_btn').textContent = 'Generate Captions';
+}
+
+function ReelsTab() {
+  return `<h2>AI Reel Generator</h2>
+    <input id="reel_topic" placeholder="e.g. Morning skincare routine">
+    <button class="btn" id="reel_btn" onclick="generateReel()">Generate Reel via Kling AI</button>
+    <div id="reel_status"></div>
+    <div id="reel_result"></div>`;
+}
+
+async function generateReel() {
+  let topic = $('reel_topic').value;
+  if (!topic) return;
+  $('reel_btn').disabled = true;
+  $('reel_status').textContent = 'Generating video (30-90 seconds)...';
+  try {
+    let prompt = await callClaude([{role:'user',content:'Write a Kling AI video prompt for TikTok about: '+topic+'.'}],brandSystem());
+    $('reel_status').textContent = 'Submitted to Kling AI...';
+    let res = await fetch(API_BASE + '/api/kling/generate', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({prompt,aspect_ratio:'9:16'})
+    });
+    let data = await res.json();
+    let id = data.data.id;
+    for(let i=0;i<30;i++) {
+      await new Promise(r=>setTimeout(r,4000));
+      let poll = await fetch(API_BASE + '/api/kling/result/'+id);
+      let result = await poll.json();
+      if (result.data.status === 'completed') {
+        $('reel_result').innerHTML = `<video src="${result.data.outputs[0]}" controls style="width:100%;max-height:400;margin-top:20"></video><a href="${result.data.outputs[0]}" download style="color:#0ea5c9;display:block;margin-top:8">↓ Download</a>`;
+        $('reel_status').textContent = '✓ Reel ready!';
+        $('reel_status').className = 'status';
+        break;
+      }
+      if (result.data.status === 'failed') throw new Error('Kling failed');
+    }
+  } catch(e) {
+    $('reel_status').textContent = 'Error: '+e.message;
+    $('reel_status').className = 'error';
+  }
+  $('reel_btn').disabled = false;
+}
+
+function ScriptsTab() {
+  return `<h2>Script Writer</h2>
+    <input id="script_topic" placeholder="e.g. 5 skincare mistakes">
+    <button class="btn" id="script_btn" onclick="generateScript()">Write Script</button>
+    <div id="script_results"></div>`;
+}
+
+async function generateScript() {
+  let topic = $('script_topic').value;
+  if (!topic) return;
+  $('script_btn').disabled = true;
+  $('script_btn').textContent = 'Writing...';
+  try {
+    let text = await callClaude([{role:'user',content:'Write a TikTok script about '+topic+'. Return JSON: {hook,body:[{visual,voiceover}],cta}'}],brandSystem());
+    let s = JSON.parse(text.replace(/```json|```/g,'').trim());
+    $('script_results').innerHTML = `<div style="background:#0a1820;border-left:3px solid #e1306c;border-radius:10;padding:16;margin-bottom:12"><div style="color:#e1306c;font-size:11;font-weight:700">HOOK</div><div style="color:#9acfdf">${s.hook}</div></div>` + (s.body||[]).map((b,i) => `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12;margin-bottom:12"><div style="background:#0a1820;border-left:3px solid #0ea5c9;border-radius:10;padding:16"><div style="color:#0ea5c9;font-size:11">VISUAL</div><div style="color:#9acfdf">${b.visual}</div></div><div style="background:#0a1820;border-left:3px solid #7c3aed;border-radius:10;padding:16"><div style="color:#7c3aed;font-size:11">VOICEOVER</div><div style="color:#9acfdf">${b.voiceover}</div></div></div>`).join('');
+  } catch(e) {
+    $('script_results').innerHTML = '<div class="error">Error: '+e.message+'</div>';
+  }
+  $('script_btn').disabled = false;
+  $('script_btn').textContent = 'Write Script';
+}
+
+render();
+</script>
+</body>
+</html>
